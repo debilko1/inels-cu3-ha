@@ -1,0 +1,103 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "iNELS CU3",
+        "description": "Adresa centrální jednotky. CU musí být v režimu „Vzdálené ovládání + iDM“.",
+        "data": {
+          "host": "IP adresa",
+          "port": "Port",
+          "separator": "Oddělovač"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "K CU se nelze připojit. Zkontrolujte IP adresu, port 1111 a režim CU v iDM."
+    },
+    "abort": {
+      "already_configured": "Tato CU je už nastavena."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "iNELS CU3",
+        "data": {
+          "scan_interval": "Číst všechny stavy každých (s)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "cu_connection": {
+        "name": "Spojení s CU"
+      }
+    },
+    "sensor": {
+      "cu_status": {
+        "name": "Stav CU"
+      }
+    },
+    "climate": {
+      "inels_climate": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "schedule": "Časový plán",
+              "manual": "Ručně",
+              "antifreeze": "Protimrazová",
+              "minimum": "Minimum",
+              "setback": "Útlum",
+              "normal": "Normál",
+              "comfort": "Komfort"
+            }
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "entry_ambiguous": {
+      "message": "Zadejte entry_id – nastaveno je více CU (nebo žádná)."
+    }
+  },
+  "services": {
+    "import_map": {
+      "name": "Načíst mapu projektu",
+      "description": "Načte mapu z programu iNELS Migrátor a vytvoří entity.",
+      "fields": {
+        "map": {
+          "name": "Mapa (YAML)",
+          "description": "Obsah mapa.yaml"
+        },
+        "entry_id": {
+          "name": "Položka",
+          "description": "Jen pokud je nastaveno více CU"
+        },
+        "source": {
+          "name": "Zdroj",
+          "description": "Poznámka (verze programu, projekt)"
+        }
+      }
+    },
+    "set_value": {
+      "name": "Nastavit hodnotu",
+      "description": "Pošle do CU SET klíč hodnota.",
+      "fields": {
+        "key": {
+          "name": "Klíč",
+          "description": "např. 0x01020009"
+        },
+        "value": {
+          "name": "Hodnota",
+          "description": "Celé číslo"
+        },
+        "entry_id": {
+          "name": "Položka",
+          "description": "Jen pokud je nastaveno více CU"
+        }
+      }
+    }
+  }
+}

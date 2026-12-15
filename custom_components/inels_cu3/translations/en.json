@@ -1,0 +1,103 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "iNELS CU3",
+        "description": "Central unit address. The CU must be in mode “Remote control + iDM”.",
+        "data": {
+          "host": "IP address",
+          "port": "Port",
+          "separator": "Separator"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to the CU. Check the IP address, port 1111 and the CU mode in iDM."
+    },
+    "abort": {
+      "already_configured": "This CU is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "iNELS CU3",
+        "data": {
+          "scan_interval": "Read all states every (s)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "cu_connection": {
+        "name": "CU connection"
+      }
+    },
+    "sensor": {
+      "cu_status": {
+        "name": "CU state"
+      }
+    },
+    "climate": {
+      "inels_climate": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "schedule": "Schedule",
+              "manual": "Manual",
+              "antifreeze": "Frost protection",
+              "minimum": "Minimum",
+              "setback": "Setback",
+              "normal": "Normal",
+              "comfort": "Comfort"
+            }
+          }
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "entry_ambiguous": {
+      "message": "Specify entry_id – more than one CU is configured (or none)."
+    }
+  },
+  "services": {
+    "import_map": {
+      "name": "Import project map",
+      "description": "Load the project map from iNELS Migrator and create entities.",
+      "fields": {
+        "map": {
+          "name": "Map (YAML)",
+          "description": "Contents of mapa.yaml"
+        },
+        "entry_id": {
+          "name": "Entry",
+          "description": "Only if more CUs are configured"
+        },
+        "source": {
+          "name": "Source",
+          "description": "Note (program version, project)"
+        }
+      }
+    },
+    "set_value": {
+      "name": "Set value",
+      "description": "Send SET key value to the CU.",
+      "fields": {
+        "key": {
+          "name": "Key",
+          "description": "e.g. 0x01020009"
+        },
+        "value": {
+          "name": "Value",
+          "description": "Integer"
+        },
+        "entry_id": {
+          "name": "Entry",
+          "description": "Only if more CUs are configured"
+        }
+      }
+    }
+  }
+}

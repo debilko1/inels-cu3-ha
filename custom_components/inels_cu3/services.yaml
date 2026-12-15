@@ -1,0 +1,30 @@
+import_map:
+  fields:
+    map:
+      required: true
+      selector:
+        text:
+          multiline: true
+    entry_id:
+      selector:
+        config_entry:
+          integration: inels_cu3
+    source:
+      selector:
+        text:
+set_value:
+  fields:
+    key:
+      required: true
+      example: "0x01020009"
+      selector:
+        text:
+    value:
+      required: true
+      selector:
+        number:
+          mode: box
+    entry_id:
+      selector:
+        config_entry:
+          integration: inels_cu3
