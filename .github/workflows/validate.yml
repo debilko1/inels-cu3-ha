@@ -1,0 +1,20 @@
+# Kontrola integrácie pre HACS a Home Assistant (hassfest) pri každom nahratí.
+name: validate
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  hacs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hacs/action@main
+        with:
+          category: integration
+          ignore: brands
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
