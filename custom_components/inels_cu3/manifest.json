@@ -1,7 +1,9 @@
 {
   "domain": "inels_cu3",
   "name": "iNELS CU3",
-  "codeowners": [],
+  "codeowners": [
+    "@debilko1"
+  ],
   "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/debilko1/inels-cu3-ha",
