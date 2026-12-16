@@ -1,5 +1,9 @@
 # iNELS CU3 pre Home Assistant
 
+> **Neoficiálny projekt.** Nie je spojený s firmou ELKO EP, s.r.o., ani ňou podporovaný.
+> iNELS je ochranná známka ELKO EP, s.r.o. Integrácia používa otvorený ASCII protokol centrálnej jednotky CU3
+> a do CU nič nenahráva. Používate ju na vlastnú zodpovednosť (licencia MIT, bez záruky).
+
 Integrácia ovláda centrálnu jednotku **iNELS3 CU3** (ELKO EP) cez jej ASCII protokol (TCP port 1111).
 Je súčasťou programu **iNELS Migrátor**, ktorý pripraví *mapu projektu* (čo je svetlo, žalúzia, kúrenie, v ktorej
 miestnosti) a nahrá ju do HA.
@@ -21,7 +25,14 @@ diagnostika spojenia a stavu CU. Miestnosti z mapy sa v HA stanú oblasťami.
 ---
 
 # iNELS CU3 for Home Assistant (EN)
+
+> **Unofficial project.** Not affiliated with or endorsed by ELKO EP, s.r.o. iNELS is a trademark of
+> ELKO EP, s.r.o. The integration uses the open ASCII protocol of the CU3 central unit and never uploads
+> anything to the CU. Use at your own risk (MIT license, no warranty).
 Controls an **iNELS3 CU3** central unit (ELKO EP) via its ASCII protocol (TCP port 1111). The project map is
 prepared and uploaded by the **iNELS Migrator** program. Install via HACS (custom repository, category
 Integration), restart HA, add the integration with the CU IP address and port 1111. The CU must be in mode
 **Remote control + iDM**.
+
+---
+Licencia / License: [MIT](LICENSE)
