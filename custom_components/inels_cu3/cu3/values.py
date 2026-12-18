@@ -15,7 +15,8 @@ import re
 from dataclasses import dataclass
 
 TEMP_ERRORS = {"01": "nepripojené čidlo", "02": "prebieha meranie", "03": "mimo rozsahu",
-               "04": "čidlo nie je nakonfigurované"}
+               "04": "čidlo nie je nakonfigurované",
+               "07": "bez hodnoty – čidlo nepripojené"}   # „????7“ – overené 18.12.2026 (vypínače s teplomermi ešte nezapojené)
 
 HCA_MODES = {1: "minimum", 2: "útlm", 3: "normál", 4: "komfort"}
 
@@ -38,9 +39,10 @@ def detect_and_decode(raw: str) -> Decoded:
         return Decoded(s, None, "ack")
     if s == "N":
         return Decoded(s, None, "nack")
-    m = re.fullmatch(r"\?\?\?(\d\d)", s)
+    m = re.fullmatch(r"\?{2,}(\d{1,2})", s)          # ???01 … aj „????7“ zo skutočnej CU3
     if m:
-        return Decoded(s, None, "error", TEMP_ERRORS.get(m.group(1), f"chyba {m.group(1)}"))
+        code = m.group(1).zfill(2)
+        return Decoded(s, None, "error", TEMP_ERRORS.get(code, f"chyba čidla {code}"))
     if s.lower().startswith("0x"):
         return Decoded(s, _signed32(int(s, 16)), "0x")
     if re.fullmatch(r"[0-9A-Fa-f]{8}", s) and (re.search(r"[A-Fa-f]", s) or s.startswith("0")):

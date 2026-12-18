@@ -1,13 +1,14 @@
 """Klient ASCII protokolu centrálnej jednotky CU3 (TCP, štandardne port 1111).
 
 Príkazy (oddeľovač podľa nastavenia CU, štandardne medzera, koniec riadku CRLF):
-  GET kľúč                -> GET kľúč hodnota   | GET N (skutočná CU3 kľúč NEUVÁDZA; overené 18.12.2026)
+  GET k1 k2 k3           -> GET k1 v1 N k3 v3  (overené na skutočnej CU3 18.12.2026)
+                             viac kľúčov v jednom GET; pri zlom/nečitateľnom kľúči CU vráti len „N“
+                             (bez kľúča), preto sa odpoveď páruje podľa poradia kľúčov v príkaze.
+                             „GET a ; GET b“ CU NEPOZNÁ – bodkočiarku a slovo GET berie ako ďalšie kľúče.
   SET kľúč hodnota [rampa]-> SET kľúč A         | SET N
-  Odpovede chodia v poradí príkazov, preto sa „GET N“ priradí najstaršiemu čakajúcemu GET.
-  Čítače (0x0206….) skutočná CU cez GET nevracia (GET N) – ich hodnota príde len udalosťou 1F
+  Čítače (0x0206….) skutočná CU cez GET nevracia (N) – ich hodnota príde len udalosťou 1F
   (v iDM zaškrtnúť Counter_Change).
   GETSTATUS               -> GETSTATUS RUN|FASTRUN|STOP|…
-  viac príkazov naraz:    GET a ; GET b ; GET c
 Asynchrónne správy z CU:
   NOP                     každých 10 s (kontrola spojenia)
   EVENT kód kľúč hodnota  udalosti zaškrtnuté v iDM (Konfigurácia CU)
@@ -73,9 +74,8 @@ class CU3Client:
         self._reader: asyncio.StreamReader | None = None
         self._writer: asyncio.StreamWriter | None = None
         self._task: asyncio.Task | None = None
-        self._get_waiters: dict[int, deque[asyncio.Future]] = defaultdict(deque)
+        self._get_batches: deque[tuple[list[int], asyncio.Future]] = deque()   # odoslané GET v poradí
         self._set_waiters: dict[int, deque[asyncio.Future]] = defaultdict(deque)
-        self._get_order: deque[tuple[int, asyncio.Future]] = deque()   # poradie odoslaných GET (pre „GET N“)
         self._set_order: deque[tuple[int, asyncio.Future]] = deque()
         self._status_waiters: deque[asyncio.Future] = deque()
         self._last_rx = 0.0
@@ -114,25 +114,64 @@ class CU3Client:
         return (await self.get_many([key]))[parse_key(key)]
 
     async def get_many(self, keys: list[int | str]) -> dict[int, Decoded]:
+        """Prečíta viac kľúčov príkazom „GET k1 k2 …“ (po dávkach). Ak CU na dávku neodpovie,
+        kľúče sa skúsia ešte po jednom a ďalej sa číta už po jednom."""
         keys = [parse_key(k) for k in keys]
         result: dict[int, Decoded] = {}
-        for i in range(0, len(keys), self.batch):
+        i = 0
+        while i < len(keys):
             chunk = keys[i:i + self.batch]
-            futs = []
+            i += len(chunk)
+            got = await self._get_batch(chunk)
+            if got is None and len(chunk) > 1:
+                log.warning("CU neodpovedala na GET s %d kľúčmi – ďalej po jednom", len(chunk))
+                self.batch = 1
+                got = {}
+                for k in chunk:
+                    one = await self._get_batch([k])
+                    if one:
+                        got.update(one)
             for k in chunk:
-                f = asyncio.get_running_loop().create_future()
-                self._get_waiters[k].append(f)
-                self._get_order.append((k, f))
-                futs.append((k, f))
-            await self._send(" ; ".join(f"GET{self.sep}{fmt_key(k)}" for k in chunk))
-            for k, f in futs:
-                try:
-                    result[k] = await asyncio.wait_for(f, self.timeout)
-                except asyncio.TimeoutError:
-                    self._discard(self._get_waiters, k, f)
-                    result[k] = Decoded("", None, "error", "CU neodpovedala")
-            self._prune(self._get_order)
+                result[k] = (got or {}).get(k) or Decoded("", None, "error", "CU neodpovedala")
         return result
+
+    async def _get_batch(self, chunk: list[int]) -> dict[int, Decoded] | None:
+        f = asyncio.get_running_loop().create_future()
+        entry = (chunk, f)
+        self._get_batches.append(entry)
+        await self._send("GET" + self.sep + self.sep.join(fmt_key(k) for k in chunk))
+        try:
+            return await asyncio.wait_for(f, self.timeout)
+        except asyncio.TimeoutError:
+            try:
+                self._get_batches.remove(entry)
+            except ValueError:
+                pass
+            return None
+
+    def _parse_get(self, chunk: list[int], tokens: list[str]) -> dict[int, Decoded] | None:
+        """Spáruje „k1 v1 N k3 v3“ s poradím kľúčov v príkaze; None = odpoveď k dávke nepatrí."""
+        res: dict[int, Decoded] = {}
+        i = 0
+        for k in chunk:
+            if i >= len(tokens):
+                return None
+            if tokens[i].upper() == "N":
+                res[k] = Decoded("N", None, "nack", "CU kľúč odmietla (N)")
+                i += 1
+                continue
+            try:
+                if parse_key(tokens[i]) != k or i + 1 >= len(tokens):
+                    return None
+            except ValueError:
+                return None
+            d = detect_and_decode(tokens[i + 1])
+            self._learn_format(d)
+            if d.fmt == "nack":
+                d = Decoded(tokens[i + 1], None, "nack", "neznámy kľúč (NACK)")
+            res[k] = d
+            i += 2
+        return res
 
     async def set(self, key: int | str, value: int, ramp: int | None = None) -> bool:
         k = parse_key(key)
@@ -194,23 +233,23 @@ class CU3Client:
         cmd = tok[0].upper()
         if cmd == "NOP":
             return
-        if cmd == "GET" and len(tok) == 2 and tok[1].upper() == "N":
-            k, f = self._oldest(self._get_order)
-            if f is not None:
-                self._discard(self._get_waiters, k, f)
-                f.set_result(Decoded("N", None, "nack", "CU kľúč odmietla (GET N)"))
+        if cmd == "GET":
+            if not self._get_batches:
+                log.debug("odpoveď GET bez čakajúceho príkazu: %s", line)
+                return
+            chunk, f = self._get_batches[0]
+            res = self._parse_get(chunk, tok[1:])
+            if res is None:                       # oneskorená odpoveď na už zrušený príkaz
+                log.debug("odpoveď GET nesedí s čakajúcim príkazom: %s", line)
+                return
+            self._get_batches.popleft()
+            if not f.done():
+                f.set_result(res)
         elif cmd == "SET" and len(tok) == 2 and tok[1].upper() == "N":
             k, f = self._oldest(self._set_order)
             if f is not None:
                 self._discard(self._set_waiters, k, f)
                 f.set_result(False)
-        elif cmd == "GET" and len(tok) >= 3:
-            k = parse_key(tok[1])
-            d = detect_and_decode(tok[2])
-            self._learn_format(d)
-            if d.fmt == "nack":
-                d = Decoded(tok[2], None, "nack", "neznámy kľúč (NACK)")
-            self._resolve(self._get_waiters, k, d)
         elif cmd == "SET" and len(tok) >= 3:
             self._resolve(self._set_waiters, parse_key(tok[1]), tok[2].upper() == "A")
         elif cmd == "GETSTATUS" and len(tok) >= 2:
@@ -269,14 +308,18 @@ class CU3Client:
             pass
 
     def _fail_all(self, exc: Exception) -> None:
-        for waiters in (self._get_waiters, self._set_waiters):
+        while self._get_batches:
+            _, f = self._get_batches.popleft()
+            if not f.done():
+                f.set_exception(exc)
+                f.exception()
+        for waiters in (self._set_waiters,):
             for q in waiters.values():
                 while q:
                     f = q.popleft()
                     if not f.done():
                         f.set_exception(exc)
                         f.exception()        # označiť ako prevzatú – inak „Future exception was never retrieved“
-        self._get_order.clear()
         self._set_order.clear()
         while self._status_waiters:
             f = self._status_waiters.popleft()
