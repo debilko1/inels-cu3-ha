@@ -1,8 +1,11 @@
 """Klient ASCII protokolu centrálnej jednotky CU3 (TCP, štandardne port 1111).
 
 Príkazy (oddeľovač podľa nastavenia CU, štandardne medzera, koniec riadku CRLF):
-  GET kľúč                -> GET kľúč hodnota   | GET kľúč N (zlý kľúč)
-  SET kľúč hodnota [rampa]-> SET kľúč A         | SET kľúč N
+  GET kľúč                -> GET kľúč hodnota   | GET N (skutočná CU3 kľúč NEUVÁDZA; overené 18.12.2026)
+  SET kľúč hodnota [rampa]-> SET kľúč A         | SET N
+  Odpovede chodia v poradí príkazov, preto sa „GET N“ priradí najstaršiemu čakajúcemu GET.
+  Čítače (0x0206….) skutočná CU cez GET nevracia (GET N) – ich hodnota príde len udalosťou 1F
+  (v iDM zaškrtnúť Counter_Change).
   GETSTATUS               -> GETSTATUS RUN|FASTRUN|STOP|…
   viac príkazov naraz:    GET a ; GET b ; GET c
 Asynchrónne správy z CU:
@@ -72,6 +75,8 @@ class CU3Client:
         self._task: asyncio.Task | None = None
         self._get_waiters: dict[int, deque[asyncio.Future]] = defaultdict(deque)
         self._set_waiters: dict[int, deque[asyncio.Future]] = defaultdict(deque)
+        self._get_order: deque[tuple[int, asyncio.Future]] = deque()   # poradie odoslaných GET (pre „GET N“)
+        self._set_order: deque[tuple[int, asyncio.Future]] = deque()
         self._status_waiters: deque[asyncio.Future] = deque()
         self._last_rx = 0.0
         self._lock = asyncio.Lock()
@@ -117,6 +122,7 @@ class CU3Client:
             for k in chunk:
                 f = asyncio.get_running_loop().create_future()
                 self._get_waiters[k].append(f)
+                self._get_order.append((k, f))
                 futs.append((k, f))
             await self._send(" ; ".join(f"GET{self.sep}{fmt_key(k)}" for k in chunk))
             for k, f in futs:
@@ -125,6 +131,7 @@ class CU3Client:
                 except asyncio.TimeoutError:
                     self._discard(self._get_waiters, k, f)
                     result[k] = Decoded("", None, "error", "CU neodpovedala")
+            self._prune(self._get_order)
         return result
 
     async def set(self, key: int | str, value: int, ramp: int | None = None) -> bool:
@@ -135,12 +142,15 @@ class CU3Client:
             cmd += f"{self.sep}{encode(ramp, fmt)}"
         f = asyncio.get_running_loop().create_future()
         self._set_waiters[k].append(f)
+        self._set_order.append((k, f))
         await self._send(cmd)
         try:
             return await asyncio.wait_for(f, self.timeout)
         except asyncio.TimeoutError:
             self._discard(self._set_waiters, k, f)
             raise CU3Error(f"CU nepotvrdila SET {fmt_key(k)}")
+        finally:
+            self._prune(self._set_order)
 
     async def get_status(self) -> str:
         f = asyncio.get_running_loop().create_future()
@@ -184,7 +194,17 @@ class CU3Client:
         cmd = tok[0].upper()
         if cmd == "NOP":
             return
-        if cmd == "GET" and len(tok) >= 3:
+        if cmd == "GET" and len(tok) == 2 and tok[1].upper() == "N":
+            k, f = self._oldest(self._get_order)
+            if f is not None:
+                self._discard(self._get_waiters, k, f)
+                f.set_result(Decoded("N", None, "nack", "CU kľúč odmietla (GET N)"))
+        elif cmd == "SET" and len(tok) == 2 and tok[1].upper() == "N":
+            k, f = self._oldest(self._set_order)
+            if f is not None:
+                self._discard(self._set_waiters, k, f)
+                f.set_result(False)
+        elif cmd == "GET" and len(tok) >= 3:
             k = parse_key(tok[1])
             d = detect_and_decode(tok[2])
             self._learn_format(d)
@@ -206,6 +226,20 @@ class CU3Client:
             await self._call(self.on_event, Event(tok[1].upper(), parse_key(tok[2]), d))
         else:
             log.debug("neznámy riadok: %s", line)
+
+    @staticmethod
+    def _prune(order: deque) -> None:
+        while order and order[0][1].done():
+            order.popleft()
+
+    @staticmethod
+    def _oldest(order: deque) -> tuple[int | None, asyncio.Future | None]:
+        """Najstarší ešte nevybavený príkaz (odpovede bez kľúča sa párujú podľa poradia)."""
+        while order:
+            k, f = order.popleft()
+            if not f.done():
+                return k, f
+        return None, None
 
     def _learn_format(self, d: Decoded) -> None:
         if d.fmt in ("dec", "hex", "0x") and (self.value_format is None or d.fmt != "dec"):
@@ -241,7 +275,11 @@ class CU3Client:
                     f = q.popleft()
                     if not f.done():
                         f.set_exception(exc)
+                        f.exception()        # označiť ako prevzatú – inak „Future exception was never retrieved“
+        self._get_order.clear()
+        self._set_order.clear()
         while self._status_waiters:
             f = self._status_waiters.popleft()
             if not f.done():
                 f.set_exception(exc)
+                f.exception()

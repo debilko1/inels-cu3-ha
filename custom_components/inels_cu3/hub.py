@@ -62,6 +62,7 @@ class InelsHub:
         self.keys = sorted(set(keys))
         self.counter_keys = counter_keys
         self.values: dict[int, Decoded] = {}
+        self.unreadable: set[int] = set()        # kľúče, na ktoré CU odpovedá „GET N“
         self.status: str | None = None
         self.connected = False
         self.counters = CounterTotals(hass, entry_id)
@@ -123,7 +124,11 @@ class InelsHub:
     async def _poll(self) -> None:
         if not self._client or not self.keys:
             return
-        result = await self._client.get_many(self.keys)
+        # kľúče, ktoré CU na GET odmieta (čítače 0x0206…), sa nečítajú – ich hodnotu prinesie udalosť
+        keys = [k for k in self.keys if k not in self.unreadable]
+        if not keys:
+            return
+        result = await self._client.get_many(keys)
         for k, d in result.items():
             self._store_value(k, d)
 
@@ -159,7 +164,12 @@ class InelsHub:
 
     def _store_value(self, k: int, d: Decoded) -> None:
         if d.fmt in ("nack",):
-            _LOGGER.debug("CU nepozná kľúč %#010x", k)
+            if k not in self.unreadable:
+                self.unreadable.add(k)
+                _LOGGER.info("CU nevracia kľúč %#010x cez GET – hodnota sa bude brať z udalostí "
+                             "(pri čítači zapnite v iDM udalosť Counter_Change)", k)
+            if k in self.values and self.values[k].number is not None:
+                return                                   # nechať poslednú hodnotu z udalosti
         self.values[k] = d
         if k in self.counter_keys and d.number is not None:
             self.counters.update(k, d.number)
