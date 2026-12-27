@@ -8,11 +8,17 @@ Integrácia ovláda centrálnu jednotku **iNELS3 CU3** (ELKO EP) cez jej ASCII p
 Je súčasťou programu **iNELS Migrátor**, ktorý pripraví *mapu projektu* (čo je svetlo, žalúzia, kúrenie, v ktorej
 miestnosti) a nahrá ju do HA.
 
-## Inštalácia (HACS)
-1. HACS → ⋮ → Vlastné repozitáre → adresa tohto repozitára, typ *Integration*.
+## Inštalácia
+**Home Assistant 2026.11 a novší (Marketplace, nahradil HACS):**
+1. Nastavenia → Marketplace → *Pridať z odkazu* → `debilko1/inels-cu3-ha` (typ *Integrácia*).
 2. Nainštalovať **iNELS CU3**, reštartovať HA.
-3. Nastavenia → Zariadenia a služby → Pridať integráciu → **iNELS CU3** → IP adresa CU, port 1111.
-4. Mapu nahrá program iNELS Migrátor (služba `inels_cu3.import_map`).
+
+**Starší Home Assistant (HACS):** HACS → ⋮ → Vlastné repozitáre → adresa tohto repozitára, typ *Integration*;
+nainštalovať **iNELS CU3**, reštartovať HA.
+
+Potom:
+1. Nastavenia → Zariadenia a služby → Pridať integráciu → **iNELS CU3** → IP adresa CU, port 1111.
+2. Mapu nahrá program iNELS Migrátor (služba `inels_cu3.import_map`).
 
 CU musí byť v režime **Vzdialené ovládanie + iDM** (iDM → Konfigurácia centrálnej jednotky).
 
@@ -30,8 +36,8 @@ diagnostika spojenia a stavu CU. Miestnosti z mapy sa v HA stanú oblasťami.
 > ELKO EP, s.r.o. The integration uses the open ASCII protocol of the CU3 central unit and never uploads
 > anything to the CU. Use at your own risk (MIT license, no warranty).
 Controls an **iNELS3 CU3** central unit (ELKO EP) via its ASCII protocol (TCP port 1111). The project map is
-prepared and uploaded by the **iNELS Migrator** program. Install via HACS (custom repository, category
-Integration), restart HA, add the integration with the CU IP address and port 1111. The CU must be in mode
+prepared and uploaded by the **iNELS Migrator** program. Install via Settings → Marketplace → Add from link
+(Home Assistant 2026.11+) or via HACS as a custom repository (older versions), restart HA, add the integration with the CU IP address and port 1111. The CU must be in mode
 **Remote control + iDM**.
 
 ---
