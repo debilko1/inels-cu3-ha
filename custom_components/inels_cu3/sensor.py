@@ -43,7 +43,16 @@ class InelsSensor(InelsEntity, SensorEntity):
         d = self.hub.value(self.k["main"])
         if d is None or d.number is None:
             return None
-        return scaled(d.number, self.opts)
+        v = scaled(d.number, self.opts)
+        # mimo rozsahu z aplikácie iHC (napr. miestnosť bez čidla) = neznáma hodnota
+        try:
+            lo = float(self.opts["min_disp"]) if "min_disp" in self.opts else None
+            hi = float(self.opts["max_disp"]) if "max_disp" in self.opts else None
+        except (TypeError, ValueError):
+            lo = hi = None
+        if v is not None and ((lo is not None and v < lo) or (hi is not None and v > hi)):
+            return None
+        return v
 
 
 class InelsCounter(InelsEntity, SensorEntity):
