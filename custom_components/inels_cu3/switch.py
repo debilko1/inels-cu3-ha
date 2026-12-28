@@ -14,7 +14,8 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
     for e in entry.runtime_data.entities:
         if e["read_only"]:
             continue
-        if e["kind"] in ("switch", "sysbit") or (e["kind"] == "group" and not e["options"].get("analog")):
+        if e["kind"] in ("switch", "sysbit") or (e["kind"] == "group" and not e["options"].get("analog")
+                                                    and "press_value" not in e["options"]):
             ents.append(InelsSwitch(entry, hub, e))
     async_add_entities(ents)
 
