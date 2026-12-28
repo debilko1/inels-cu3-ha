@@ -16,7 +16,8 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
             continue
         if e["kind"] == "light":
             ents.append(InelsLight(entry, hub, e))
-        elif e["kind"] == "dimmer" or (e["kind"] == "group" and e["options"].get("analog")):
+        elif e["kind"] == "dimmer" or (e["kind"] == "group" and e["options"].get("analog")
+                                         and "press_value" not in e["options"]):
             ents.append(InelsDimmer(entry, hub, e))
     async_add_entities(ents)
 
