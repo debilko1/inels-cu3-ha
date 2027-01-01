@@ -24,6 +24,11 @@ class InelsScene(InelsEntity, ButtonEntity):
     def _watched_keys(self) -> list[int]:
         return []
 
+    @property
+    def available(self) -> bool:
+        # stav skupiny sa čítať nedá (CU vracia N) – tlačidlo je dostupné, kým je CU pripojená
+        return self.hub.connected
+
     async def async_press(self) -> None:
         for a in self.opts.get("actions", []):
             await self.hub.async_set(parse_key(a["key"]), int(a.get("value", 0)))
@@ -35,6 +40,11 @@ class InelsGroupButton(InelsEntity, ButtonEntity):
 
     def _watched_keys(self) -> list[int]:
         return []
+
+    @property
+    def available(self) -> bool:
+        # stav skupiny sa čítať nedá (CU vracia N) – tlačidlo je dostupné, kým je CU pripojená
+        return self.hub.connected
 
     async def async_press(self) -> None:
         await self.hub.async_set(self.k["main"], int(self.opts.get("press_value", 0)))

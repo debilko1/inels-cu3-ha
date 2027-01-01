@@ -1,7 +1,7 @@
 """Merané hodnoty (teplota, vlhkosť, tlak, analógové snímače), systémové integery a vodomer (čítač)."""
 from __future__ import annotations
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.components.sensor import DEVICE_CLASS_UNITS, SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import EntityCategory, UnitOfVolume
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -36,6 +36,9 @@ class InelsSensor(InelsEntity, SensorEntity):
         self._attr_native_unit_of_measurement = unit or None
         if self._attr_device_class is not None and not unit:
             self._attr_device_class = None        # HA vyžaduje jednotku pri triede zariadenia
+        allowed = DEVICE_CLASS_UNITS.get(self._attr_device_class) if self._attr_device_class else None
+        if allowed is not None and unit not in allowed:
+            self._attr_device_class = None        # napr. „tlak“ v mV – jednotka ostane, trieda nie
         self._attr_state_class = SensorStateClass.MEASUREMENT
 
     @property

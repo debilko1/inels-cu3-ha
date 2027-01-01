@@ -123,11 +123,16 @@ class CU3Client:
             chunk = keys[i:i + self.batch]
             i += len(chunk)
             got = await self._get_batch(chunk)
+            if got is None and not self.alive():
+                # CU neodpovedá a neposiela ani NOP – spojenie je mŕtve, nečítať ďalej po jednom
+                raise CU3Error("CU neodpovedá (spojenie prerušené)")
             if got is None and len(chunk) > 1:
                 log.warning("CU neodpovedala na GET s %d kľúčmi – ďalej po jednom", len(chunk))
                 self.batch = 1
                 got = {}
                 for k in chunk:
+                    if not self.alive():
+                        raise CU3Error("CU neodpovedá (spojenie prerušené)")
                     one = await self._get_batch([k])
                     if one:
                         got.update(one)

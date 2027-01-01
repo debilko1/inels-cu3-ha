@@ -101,6 +101,10 @@ class InelsClimate(InelsEntity, ClimateEntity):
     def hvac_action(self) -> HVACAction | None:
         if self.hvac_mode == HVACMode.OFF:
             return HVACAction.OFF
+        # Required-Heat-DOUT znamená len „režim kúrenie“ (overené na CU 1.1.2027) –
+        # či naozaj kúri, ukazuje relé okruhu
+        if "relay" in self.k and self.raw("relay") is not None and self.hvac_mode == HVACMode.HEAT:
+            return HVACAction.HEATING if self.raw("relay") == 1 else HVACAction.IDLE
         if self.raw("ctrl_heating_active") == 1:
             return HVACAction.HEATING
         if self.raw("ctrl_cooling_active") == 1:

@@ -10,7 +10,7 @@ KINDS = {"light", "dimmer", "switch", "cover", "binary_sensor", "sensor", "count
 CLIMATE_POLL_PARTS = ("ctrl_current_ctrl", "ctrl_required_ctrl", "ctrl_required_cool", "ctrl_status",
                       "ctrl_heat_cool", "ctrl_manual_mode", "ctrl_heating_active", "ctrl_cooling_active",
                       "ctrl_window", "ctrl_auto_mode", "ctrl_manual_temp", "current", "required", "state",
-                      "correction")
+                      "correction", "relay")
 
 
 def validate_map(data) -> tuple[list[dict], list[str]]:

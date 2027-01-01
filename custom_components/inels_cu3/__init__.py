@@ -16,6 +16,7 @@ from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 import homeassistant.helpers.config_validation as cv
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.storage import Store
 
 from .const import (
@@ -54,9 +55,34 @@ async def async_setup_entry(hass: HomeAssistant, entry: InelsConfigEntry) -> boo
     entry.runtime_data = InelsData(hub, entities, stored.get("info", {}))
     await hub.async_start()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if entities:
+        _remove_leftovers(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     _register_services(hass)
     return True
+
+
+def _remove_leftovers(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Zmaže entity tejto integrácie, ktoré podľa aktuálnej mapy už nevznikli (prvok z mapy
+    zmizol alebo zmenil druh, napr. stmievač -> tlačidlo), a miestnosti (zariadenia) bez entít.
+    Vypnuté entity a entity iných integrácií nechá tak."""
+    ent_reg = er.async_get(hass)
+    removed = 0
+    for reg in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        st = hass.states.get(reg.entity_id)
+        # žiadny stav, alebo len náhradný stav „už nie je poskytovaná“ (restored), ktorý HA zapíše
+        # za entitu, ktorú po novom načítaní už žiadna platforma nevytvorila
+        if reg.disabled_by is None and (st is None or st.attributes.get("restored")):
+            ent_reg.async_remove(reg.entity_id)
+            if st is not None:
+                hass.states.async_remove(reg.entity_id)
+            removed += 1
+    dev_reg = dr.async_get(hass)
+    for dev in dr.async_entries_for_config_entry(dev_reg, entry.entry_id):
+        if not er.async_entries_for_device(ent_reg, dev.id, include_disabled_entities=True):
+            dev_reg.async_update_device(dev.id, remove_config_entry_id=entry.entry_id)
+    if removed:
+        _LOGGER.info("Odstránené staré entity, ktoré už nie sú v mape: %d", removed)
 
 
 async def _async_reload(hass: HomeAssistant, entry: InelsConfigEntry) -> None:

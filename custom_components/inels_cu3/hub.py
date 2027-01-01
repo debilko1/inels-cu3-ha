@@ -20,6 +20,9 @@ from .cu3.values import Decoded
 
 _LOGGER = logging.getLogger(__name__)
 
+WATCHDOG_TICK = 2          # s – ako často sa kontroluje, či CU žije
+REREAD_EVERY = 30          # pri scan_interval 10 s = približne každých 5 minút
+
 
 class CounterTotals:
     """Súčet impulzov 16-bitového čítača, ktorý prežije pretečenie aj vynulovanie po reštarte CU."""
@@ -63,6 +66,7 @@ class InelsHub:
         self.counter_keys = counter_keys
         self.values: dict[int, Decoded] = {}
         self.unreadable: set[int] = set()        # kľúče, na ktoré CU odpovedá „GET N“
+        self._polls = 0
         self.status: str | None = None
         self.connected = False
         self.counters = CounterTotals(hass, entry_id)
@@ -93,18 +97,28 @@ class InelsHub:
             try:
                 await client.connect()
                 self._client = client
+                self.unreadable.clear()          # po novom pripojení skúsiť prečítať všetko znova
+                self._polls = 0
                 self.status = await client.get_status()
                 await self._poll()
                 self._set_connected(True)
                 delay = 5
+                loop = asyncio.get_running_loop()
+                last_poll = loop.time()
+                # kontrola spojenia každé 2 s (CU posiela NOP každých 10 s), čítanie podľa scan_interval
                 while client.alive() and not self._stop.is_set():
                     try:
-                        await asyncio.wait_for(self._stop.wait(), self.scan_interval)
+                        await asyncio.wait_for(self._stop.wait(), WATCHDOG_TICK)
                     except asyncio.TimeoutError:
                         pass
-                    if self._stop.is_set():
+                    if self._stop.is_set() or not client.alive():
                         break
-                    await self._poll()
+                    if loop.time() - last_poll >= self.scan_interval:
+                        last_poll = loop.time()
+                        await self._poll()
+                if not self._stop.is_set() and not client.alive():
+                    _LOGGER.warning("CU %s:%s neposiela NOP – spojenie prerušené, pripájam znova",
+                                    self.host, self.port)
             except asyncio.CancelledError:
                 raise
             except (OSError, CU3Error, asyncio.TimeoutError) as err:
@@ -125,7 +139,11 @@ class InelsHub:
         if not self._client or not self.keys:
             return
         # kľúče, ktoré CU na GET odmieta (čítače 0x0206…), sa nečítajú – ich hodnotu prinesie udalosť
-        keys = [k for k in self.keys if k not in self.unreadable]
+        # raz za REREAD_EVERY čítaní sa skúsia znova aj tie (napr. regulátor bez teplotného čidla
+        # vráti najprv N, po pripojení vypínača už platnú hodnotu)
+        self._polls += 1
+        retry = self._polls % REREAD_EVERY == 0
+        keys = [k for k in self.keys if retry or k not in self.unreadable]
         if not keys:
             return
         result = await self._client.get_many(keys)
@@ -137,7 +155,13 @@ class InelsHub:
         if not self._client or not self.connected:
             raise CU3Error("CU nie je pripojená")
         k = parse_key(key)
-        ok = await self._client.set(k, int(value), ramp)
+        client = self._client
+        try:
+            ok = await client.set(k, int(value), ramp)
+        except CU3Error:
+            if not client.alive():
+                await client.close()             # slučka v _run to zistí a pripojí sa znova
+            raise
         if not ok:
             raise CU3Error(f"CU odmietla SET {k:#010x}")
         # okamžite overiť skutočný stav (nečakať na udalosť ani na ďalšie čítanie)
@@ -163,11 +187,13 @@ class InelsHub:
         return d.number if d is not None else None
 
     def _store_value(self, k: int, d: Decoded) -> None:
+        if d.fmt != "nack" and k in self.unreadable:
+            self.unreadable.discard(k)
         if d.fmt in ("nack",):
             if k not in self.unreadable:
                 self.unreadable.add(k)
-                _LOGGER.info("CU nevracia kľúč %#010x cez GET – hodnota sa bude brať z udalostí "
-                             "(pri čítači zapnite v iDM udalosť Counter_Change)", k)
+                _LOGGER.info("CU nevracia kľúč %#010x cez GET (skupina, čítač alebo zatiaľ neplatná "
+                             "hodnota) – berie sa z udalostí a čas od času sa skúsi znova", k)
             if k in self.values and self.values[k].number is not None:
                 return                                   # nechať poslednú hodnotu z udalosti
         self.values[k] = d
