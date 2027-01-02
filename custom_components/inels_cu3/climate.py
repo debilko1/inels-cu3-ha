@@ -33,7 +33,48 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
                        if e["kind"] == "climate")
 
 
-class InelsClimate(InelsEntity, ClimateEntity):
+class ClimateLogic:
+    """Výpočet režimu a činnosti – spoločný pre termostat aj snímač „kúri“ (entity s raw/k/full)."""
+    full: bool
+
+    def _hca(self) -> HcaState | None:
+        v = self.raw("state")
+        return None if v is None else HcaState.decode(v)
+
+    def _calc_mode(self) -> HVACMode | None:
+        if self.full:
+            st = self.raw("ctrl_status")
+            if st is None:
+                return None
+            if st == 0:
+                return HVACMode.OFF
+            return HVACMode.COOL if self.raw("ctrl_heat_cool") == 1 else HVACMode.HEAT
+        h = self._hca()
+        if h is None:
+            return None
+        return HVACMode.HEAT if h.on else HVACMode.OFF
+
+    def _calc_action(self) -> HVACAction | None:
+        mode = self._calc_mode()
+        if mode == HVACMode.OFF:
+            return HVACAction.OFF
+        # Required-Heat-DOUT znamená len „režim kúrenie“ (overené na CU 1.1.2027) –
+        # či naozaj kúri, ukazuje relé okruhu
+        if "relay" in self.k and self.raw("relay") is not None and mode == HVACMode.HEAT:
+            return HVACAction.HEATING if self.raw("relay") == 1 else HVACAction.IDLE
+        if self.raw("ctrl_heating_active") == 1:
+            return HVACAction.HEATING
+        if self.raw("ctrl_cooling_active") == 1:
+            return HVACAction.COOLING
+        return HVACAction.IDLE if "ctrl_heating_active" in self.k else None
+
+
+def has_action(data: dict) -> bool:
+    """Či vieme zistiť, že sa práve kúri (relé okruhu alebo výstup kontroléra)."""
+    return "relay" in data["keys"] or "ctrl_heating_active" in data["keys"]
+
+
+class InelsClimate(ClimateLogic, InelsEntity, ClimateEntity):
     _attr_temperature_unit = UnitOfTemperature.CELSIUS
     _attr_translation_key = "inels_climate"
     _enable_turn_on_off_backwards_compatibility = False
@@ -79,37 +120,13 @@ class InelsClimate(InelsEntity, ClimateEntity):
                 return temp_c(self.raw(name))
         return None
 
-    def _hca(self) -> HcaState | None:
-        v = self.raw("state")
-        return None if v is None else HcaState.decode(v)
-
     @property
     def hvac_mode(self) -> HVACMode | None:
-        if self.full:
-            st = self.raw("ctrl_status")
-            if st is None:
-                return None
-            if st == 0:
-                return HVACMode.OFF
-            return HVACMode.COOL if self.raw("ctrl_heat_cool") == 1 else HVACMode.HEAT
-        h = self._hca()
-        if h is None:
-            return None
-        return HVACMode.HEAT if h.on else HVACMode.OFF
+        return self._calc_mode()
 
     @property
     def hvac_action(self) -> HVACAction | None:
-        if self.hvac_mode == HVACMode.OFF:
-            return HVACAction.OFF
-        # Required-Heat-DOUT znamená len „režim kúrenie“ (overené na CU 1.1.2027) –
-        # či naozaj kúri, ukazuje relé okruhu
-        if "relay" in self.k and self.raw("relay") is not None and self.hvac_mode == HVACMode.HEAT:
-            return HVACAction.HEATING if self.raw("relay") == 1 else HVACAction.IDLE
-        if self.raw("ctrl_heating_active") == 1:
-            return HVACAction.HEATING
-        if self.raw("ctrl_cooling_active") == 1:
-            return HVACAction.COOLING
-        return HVACAction.IDLE if "ctrl_heating_active" in self.k else None
+        return self._calc_action()
 
     @property
     def preset_mode(self) -> str | None:
